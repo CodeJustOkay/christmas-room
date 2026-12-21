@@ -2,8 +2,14 @@ package com.alma.christmasroom.content
 
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import com.pico.spatial.core.ecs.Entity
 import com.pico.spatial.core.ecs.InteractableComponent
 import com.pico.spatial.core.ecs.CollisionComponent
@@ -29,24 +35,43 @@ import com.pico.spatial.ui.foundation.gesture.detectSpatialTapGesture
  */
 @Composable
 fun HomeStage() {
-    val sceneState = SceneState()
+    val sceneState = remember { SceneState() }
 
     val context = LocalContext.current
 
+    // PICO SpatialView 的 update 回调由 Compose 重组驱动（非逐帧循环），
+    // 用一个 Compose 状态时钟（tick）让 update 持续重跑，实现逐帧动画。
+    var tick by remember { mutableIntStateOf(0) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            tick++
+            kotlinx.coroutines.delay(16)
+        }
+    }
+
     SpatialView(
-        modifier = Modifier.pointerInput(Unit) {
-            detectSpatialTapGesture(
-                context,
-                targetedToEntity = TargetEntity.any { hit -> sceneState.isGift(hit) },
-            ) { event ->
-                sceneState.openGift(event.targetEntity)
+        modifier = Modifier
+            .pointerInput(Unit) {
+                detectSpatialTapGesture(
+                    context,
+                    targetedToEntity = TargetEntity.any { hit -> sceneState.isGift(hit) },
+                ) { event ->
+                    sceneState.openGift(event.targetEntity)
+                }
             }
-        },
+            .pointerInput(Unit) {
+                // 常规触摸点击兜底（模拟器/触屏调试用；真机走空间手势）
+                detectTapGestures(
+                    onTap = { sceneState.tapPrimary() },
+                    onDoubleTap = { sceneState.tapSecondary() },
+                )
+            },
         initial = { content, _ ->
             sceneState.build(content)
         },
         update = { content, _ ->
             sceneState.animate(content)
+            tick // 读取 Compose 状态 → 重组时重跑本回调
         },
     )
 }
@@ -80,6 +105,23 @@ private class SceneState {
             }
             return
         }
+    }
+
+    // 模拟器/触屏调试通道：单击开下一个未拆礼物，双击拆最后一个
+    private var tapCursor = 0
+    fun tapPrimary() {
+        val pending = gifts.filter { opening[it.box.id] == null }
+        if (pending.isEmpty()) return
+        val gift = pending[tapCursor % pending.size]
+        tapCursor++
+        opening[gift.box.id] = 0f
+    }
+
+    fun tapSecondary() {
+        val pending = gifts.filter { opening[it.box.id] == null }
+        if (pending.isEmpty()) return
+        val gift = pending.last()
+        opening[gift.box.id] = 0f
     }
 
     fun build(content: SpatialViewContent) {
