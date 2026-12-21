@@ -260,8 +260,8 @@ private class SceneState {
 
         // ---------------- 材质 ----------------
         val matFloor = pbr("#8A6A4A", 0.85f)
-        val matWall = pbr("#3D3126", 0.95f)
-        val matCeil = pbr("#332A20", 0.95f)
+        val matWall = pbr("#4A3A2C", 0.95f)
+        val matCeil = pbr("#3E3327", 0.95f)
         val matWood = pbr("#7A5636", 0.6f)
         val matWoodDark = pbr("#54381F", 0.7f)
         val matGlass = pbr("#0E1B3A", 0.1f, 0f, blending = BlendingMode.TRANSPARENT)
@@ -297,20 +297,7 @@ private class SceneState {
         val pano = litTexture(Tex.panorama(context), "#000000", "#9AA8CC")
         farPlane = box(content, 20f, 10f, 0.1f, pano, 0f, 1.5f, -10f, "farPlane")
 
-        // 中景：松林剪影（照片前的近景层，强化纵深）
-        val matSilhouette = pbr("#0B1420", 1f, emissive = "#0E1C30")
-        for (i in 0..9) {
-            val x = -4.2f + i * 0.95f
-            val h = 1.6f + ((i * 37) % 10) / 10f * 0.9f
-            pine(content, x, -5.2f, h, matTrunk, matFoliage, matSilhouette)
-        }
-        for (i in 0..5) {
-            val x = -3.4f + i * 1.3f
-            val h = 1.1f + ((i * 53) % 10) / 10f * 0.6f
-            pine(content, x, -4.7f, h, matTrunk, matFoliage, matSilhouette)
-        }
-
-        // 近景雪原
+        // 近景雪原（全景图自带松林小屋，只留一层近景雪坡强化纵深）
         box(content, 14f, 0.5f, 2.4f, matSnow, 0f, -0.62f, -4.2f, "snowGround")
         for (i in 0..5) {
             sph(content, 0.3f + (i % 3) * 0.08f, matSnow, -3.5f + i * 1.4f, -0.45f, -3.9f, "drift$i")
