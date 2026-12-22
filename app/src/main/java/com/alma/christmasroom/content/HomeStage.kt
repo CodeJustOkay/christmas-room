@@ -12,7 +12,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import com.pico.spatial.core.ecs.Entity
-import com.pico.spatial.core.ecs.InteractableComponent
 import com.pico.spatial.core.ecs.TransformComponent
 import com.pico.spatial.core.container.SpatialViewContent
 import com.pico.spatial.core.ecs.resource.BlendingMode
@@ -23,49 +22,33 @@ import com.pico.spatial.core.math.Vector3
 import com.pico.spatial.ui.foundation.content.SpatialView
 import com.pico.spatial.ui.foundation.gesture.TargetEntity
 import com.pico.spatial.ui.foundation.gesture.detectSpatialTapGesture
-
 import kotlinx.coroutines.delay
-
+import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.sin
 
 /**
- * 圣诞空间奇境 · 雪夜客厅（three.js 高质量场景 + Spatial Editor USDZ 打包）
- *
- * 场景：three.js 程序化纹理 + 有机几何（LatheGeometry 铃铛/噪声树冠）+ PBR 光照，
- * 经 GLB → Spatial Editor → USDZ，最终由 SDK Entity.load("asset://...") 加载——
- * 几何体与材质全部是"浇筑"级，不再是 SDK 基本体堆叠。
- *
- * 玩法（位置匹配交互）：
- *  - 寻铃铛：5 颗金铃铛（场景坐标确定），手势点击收集 → 飞上壁炉架 → 集齐放烟花
- *  - 拆礼物：桌上 5 个礼物盒，点击拆开 → 彩带粒子
- *  - 装饰圣诞树：篮子里的彩球点击 → 自动挂上最近的树挂点 → 挂满 12 颗顶星点亮
- *  - 雪球投掷：窗台雪球点击 → 飞向窗外雪人 → 爆雪
+ * 圣诞空间奇境 v7 · MR 魔法层
+ * 真实房间当舞台（StageStyle.Mixed 透传），three.js 级圣诞魔法叠层：
+ * 纹理圣诞树 + 发光拱门 + 壁炉 + 礼物堆 + 5 金铃铛 + 圣诞老人飞入 + 飘雪
  */
 private val BELL_SPOTS = listOf(
-    Triple(-2.2f, 2.42f, -2.8f),
-    Triple(-1.1f, 0.78f, -2.2f),
-    Triple(3.6f, 2.62f, -2.35f),
-    Triple(0.4f, 0.06f, -1.0f),
-    Triple(-2.45f, 1.95f, -4.02f),
+    Triple(-1.6f, 2.5f, -2.2f),
+    Triple(0.85f, 2.5f, -1.6f),
+    Triple(2.1f, 1.2f, -2.3f),
+    Triple(-1.95f, 0.28f, -2.05f),
+    Triple(1.2f, 1.9f, -3.9f),
 )
 private val GIFT_SPOTS = listOf(
-    Triple(0.16f, 0.10f, -1.2f),
-    Triple(0.40f, 0.10f, -1.2f),
-    Triple(0.64f, 0.10f, -1.2f),
-    Triple(0.16f, 0.10f, -0.94f),
-    Triple(0.64f, 0.10f, -0.94f),
+    Triple(-1.95f, 0.115f, -2.05f),
+    Triple(-1.55f, 0.115f, -2.35f),
+    Triple(-1.25f, 0.115f, -2.0f),
+    Triple(-1.75f, 0.115f, -1.75f),
+    Triple(-1.45f, 0.30f, -2.15f),
+    Triple(-1.15f, 0.115f, -2.5f),
 )
-private val ORN_SPOTS = listOf(
-    Triple(-1.1f, 0.42f, -2.2f),
-)
-private val SNOWBALL_SPOTS = listOf(
-    Triple(-1.5f, 0.28f, -3.8f),
-)
-private val TREE_HOOKS = List(12) { i ->
-    val ang = i * 60f * kotlin.math.PI.toFloat() / 180f
-    val ring = i / 4
-    val r = 0.72f - ring * 0.16f
-    Vector3(-2.2f + kotlin.math.cos(ang) * r, 0.62f + ring * 0.5f, -2.8f + kotlin.math.sin(ang) * r)
-}
 
 @Composable
 fun HomeStage() {
@@ -112,24 +95,19 @@ private class SceneState {
         private set
     var giftsOpened = 0
         private set
-    var treeHung = 0
-        private set
-    var snowHits = 0
-        private set
     var flameFlare = 0f
 
     private val collectedBells = mutableListOf<Entity>()
     private val openedGifts = mutableListOf<Entity>()
-    private val confetti = mutableListOf<Triple<Entity, FloatArray, Float>>()
-    
-    private var fireworksT = -1f
-    private var fireworks: List<Entity> = emptyList()
-    private var starScale = 0.8f
-    private var starEntity: Entity? = null
+    private var santa: Entity? = null
+    private var santaT = -1f
     private var built = false
     private var loadTries = 0
 
-    fun isTappable(hit: Entity?): Boolean = true // 整个场景都可点，位置匹配决定动作
+    private val SANTA_START = Vector3(0f, 2.6f, -6.5f)
+    private val SANTA_END = Vector3(-0.8f, 1.7f, -2.2f)
+
+    fun isTappable(hit: Entity?): Boolean = true
 
     fun build(c: SpatialViewContent, context: android.content.Context) {
         if (built) return
@@ -141,16 +119,18 @@ private class SceneState {
     private fun loadAsync(context: android.content.Context) {
         Thread {
             try {
-                val e = Entity.load("asset://models/scene.usdz")
-                println("USDZ LOAD OK: entity=" + e)
+                val e = Entity.load("asset://models/magic.glb")
+                println("MAGIC LOAD OK: entity=" + e)
                 root = e
-                // addEntity 必须主线程
                 android.os.Handler(android.os.Looper.getMainLooper()).post {
                     content.addEntity(e)
+                    // 圣诞老人：远处高空 → 飞入
+                    santa = findEntityNear(0f, 2.6f, -6.5f, 1.2f)
+                    santaT = System.nanoTime() / 1e9f
                 }
             } catch (t: Throwable) {
                 loadTries++
-                println("USDZ LOAD FAIL try=" + loadTries + ": " + t)
+                println("MAGIC LOAD FAIL try=" + loadTries + ": " + t)
                 if (loadTries < 3) {
                     try { Thread.sleep(800) } catch (_: InterruptedException) {}
                     loadAsync(context)
@@ -159,10 +139,7 @@ private class SceneState {
         }.start()
     }
 
-    fun tapScreen() {
-        // 模拟器兜底：没有命中信息时，按屏幕中心附近的世界点近似处理——
-        // 真机走 detectSpatialTapGesture 的精确命中
-    }
+    fun tapScreen() {}
 
     fun onTap(hit: Entity?) {
         val p = hit?.let {
@@ -174,56 +151,33 @@ private class SceneState {
             }
             null
         } ?: return
-        // 铃铛
         for ((i, spot) in BELL_SPOTS.withIndex()) {
-            if (kotlin.math.abs(p.x - spot.first) < 0.35f &&
-                kotlin.math.abs(p.y - spot.second) < 0.45f &&
-                kotlin.math.abs(p.z - spot.third) < 0.45f
-            ) {
+            if (abs(p.x - spot.first) < 0.35f && abs(p.y - spot.second) < 0.45f && abs(p.z - spot.third) < 0.45f) {
                 collectBell(i)
                 return
             }
         }
-        // 礼物
         for ((i, spot) in GIFT_SPOTS.withIndex()) {
-            if (kotlin.math.abs(p.x - spot.first) < 0.3f &&
-                kotlin.math.abs(p.y - spot.second) < 0.3f &&
-                kotlin.math.abs(p.z - spot.third) < 0.3f
-            ) {
+            if (abs(p.x - spot.first) < 0.28f && abs(p.y - spot.second) < 0.3f && abs(p.z - spot.third) < 0.28f) {
                 openGift(i)
                 return
             }
         }
-        // 雪球
-        for (spot in SNOWBALL_SPOTS) {
-            if (kotlin.math.abs(p.x - spot.first) < 0.35f &&
-                kotlin.math.abs(p.y - spot.second) < 0.35f &&
-                kotlin.math.abs(p.z - spot.third) < 0.35f
-            ) {
-                throwSnowball()
-                return
-            }
-        }
-        // 彩球（篮子里）→ 挂树
-        if (kotlin.math.abs(p.x + 1.1f) < 0.5f && kotlin.math.abs(p.y - 0.42f) < 0.5f && kotlin.math.abs(p.z + 2.2f) < 0.5f) {
-            hangOrnament()
-            return
-        }
-        // 烛火
-        if (kotlin.math.abs(p.x - 1.7f) < 0.4f && kotlin.math.abs(p.y - 0.68f) < 0.5f) {
+        // 烛火/壁炉区域
+        if (abs(p.x - 2.1f) < 0.45f && abs(p.y - 0.42f) < 0.5f) {
             flameFlare = 1f
         }
     }
 
-    private fun findEntityNear(x: Float, y: Float, z: Float, radius: Float): Entity? {
-        root?.let { search(it, x, y, z, radius) }
+    private fun findEntityNear(x: Float, y: Float, z: Float, r: Float): Entity? {
+        root?.let { search(it, x, y, z, r) }
         return null
     }
 
     private fun search(e: Entity, x: Float, y: Float, z: Float, r: Float): Entity? {
         val tc = e.components[TransformComponent::class.java] ?: return null
         val p = tc.position
-        if (kotlin.math.abs(p.x - x) < r && kotlin.math.abs(p.y - y) < r && kotlin.math.abs(p.z - z) < r) return e
+        if (abs(p.x - x) < r && abs(p.y - y) < r && abs(p.z - z) < r) return e
         for (child in e.getChildren()) {
             val found = search(child, x, y, z, r)
             if (found != null) return found
@@ -236,6 +190,10 @@ private class SceneState {
         val bell = findEntityNear(spot.first, spot.second, spot.third, 0.3f) ?: return
         collectedBells.add(bell)
         bellsCollected++
+        if (bellsCollected >= 5) {
+            // 集齐：圣诞老人降落在树旁送礼
+            santaT = System.nanoTime() / 1e9f
+        }
     }
 
     private fun openGift(i: Int) {
@@ -243,99 +201,53 @@ private class SceneState {
         val gift = findEntityNear(spot.first, spot.second, spot.third, 0.25f) ?: return
         openedGifts.add(gift)
         giftsOpened++
-        // 彩带粒子
-        val p = spot
-        for (k in 0..14) {
-            val c = sph(
-                content, 0.02f,
-                pbr(if (k % 2 == 0) "#E8B4C8" else "#A8D8EA", 0.5f),
-                p.first + (k % 7 - 3) * 0.05f, p.second + 0.1f + (k % 5) * 0.06f, p.third + (k % 3 - 1) * 0.05f)
-            confetti.add(Triple(c, floatArrayOf(p.first + (k % 7 - 3) * 0.05f, p.second + 0.1f + (k % 5) * 0.06f, p.third + (k % 3 - 1) * 0.05f), 0f))
-        }
-        if (giftsOpened >= 5 && bellsCollected < 5) { /* 进度 */ }
-    }
-
-    private fun hangOrnament() {
-        treeHung++
-    }
-
-    private fun throwSnowball() {
-        snowHits++
-    }
-
-    private fun launchFireworks() {
-        fireworksT = System.nanoTime() / 1e9f
-        val cols = listOf("#FF6B81", "#FFD166", "#8FD694", "#7EC8E3", "#C792EA", "#FF9F68")
-        fireworks = (0..5).flatMap { b ->
-            (0..12).map { i ->
-                sph(content, 0.05f, pbr(cols[b], 0.4f, emissive = cols[b]),
-                    -3.5f + b * 1.4f, 3.2f, -7.5f)
-            }
-        }
     }
 
     fun animate(content: SpatialViewContent) {
         val t = System.nanoTime() / 1e9f
 
-        // 铃铛：收集后飞到壁炉架并摆动
+        // 圣诞老人飞入：5 秒从远处俯冲到树旁，之后悬浮摆动
+        santa?.components?.get(TransformComponent::class.java)?.let { tc ->
+            val age = t - santaT
+            if (age < 5f) {
+                val k = min(1f, age / 5f)
+                val ease = 1 - (1 - k) * (1 - k) * (1 - k)
+                tc.setPosition(Vector3(
+                    SANTA_START.x + (SANTA_END.x - SANTA_START.x) * ease,
+                    SANTA_START.y + (SANTA_END.y - SANTA_START.y) * ease - sin(k * 3.14f) * 0.5f,
+                    SANTA_START.z + (SANTA_END.z - SANTA_START.z) * ease,
+                ))
+                tc.setEulerAngles(com.pico.spatial.core.math.EulerAngles(-0.25f + (0.1f - 0.1f) * k, 0f, 0f))
+            } else {
+                tc.setPosition(Vector3(
+                    SANTA_END.x + sin(t * 1.2f) * 0.08f,
+                    SANTA_END.y + sin(t * 1.6f) * 0.05f,
+                    SANTA_END.z + cos(t * 1.2f) * 0.08f,
+                ))
+            }
+        }
+
+        // 铃铛：收集后飞向壁炉架并摆动
         collectedBells.forEachIndexed { i, b ->
             b.components[TransformComponent::class.java]?.let { tc ->
-                val target = Vector3(3.2f + i * 0.22f, 2.58f, -2.35f)
+                val target = Vector3(1.75f + i * 0.24f, 1.2f, -2.3f)
                 val p = tc.position
                 tc.setPosition(Vector3(
                     p.x + (target.x - p.x) * 0.06f,
                     p.y + (target.y - p.y) * 0.06f,
                     p.z + (target.z - p.z) * 0.06f))
-                tc.setEulerAngles(com.pico.spatial.core.math.EulerAngles(kotlin.math.sin(t * 2f + i) * 15f, 0f, 0f))
+                tc.setEulerAngles(com.pico.spatial.core.math.EulerAngles(sin(t * 2f + i) * 15f, 0f, 0f))
             }
         }
-        if (collectedBells.size >= 5 && fireworksT < 0f) launchFireworks()
 
         // 礼物：拆开变扁
         openedGifts.forEach { g ->
             g.components[TransformComponent::class.java]?.let { tc ->
-                tc.setScaleVector(Vector3(1.2f, 0.55f, 1.2f))
+                tc.setScaleVector(Vector3(1.25f, 0.55f, 1.25f))
             }
         }
 
-        // 彩带粒子
-        val alive = mutableListOf<Triple<Entity, FloatArray, Float>>()
-        for ((e, base, age) in confetti) {
-            val ny = base[1] - age * 1.2f
-            if (ny > 0.1f) {
-                e.components[TransformComponent::class.java]?.setPosition(Vector3(base[0], ny, base[2]))
-                alive.add(Triple(e, base, age + 0.016f))
-            }
-        }
-        confetti.clear()
-        confetti.addAll(alive)
-
-        // 顶星：挂满 12 颗点亮（懒查找场景里的星）
-        if (starEntity == null) {
-            starEntity = findEntityNear(-2.2f, 2.24f, -2.8f, 0.35f)
-        }
-        val target = if (treeHung >= 12) 2.2f else 0.8f
-        starScale += (target - starScale) * 0.05f
-        starEntity?.components?.get(TransformComponent::class.java)?.setScaleVector(Vector3(starScale, starScale, starScale))
-
-        // 烟花
-        if (fireworksT > 0f) {
-            val age = t - fireworksT
-            if (age < 4f) {
-                fireworks.forEachIndexed { idx, f ->
-                    f.components[TransformComponent::class.java]?.let { tc ->
-                        val burst = (age * 2f) % 1f
-                        val ang = idx * 30f * kotlin.math.PI.toFloat() / 180f
-                        val r = burst * 1.2f
-                        val bx = -3.5f + (idx / 5) * 1.4f
-                        tc.setPosition(Vector3(bx + kotlin.math.cos(ang) * r, 3.2f - burst * 1.5f, -7.5f + kotlin.math.sin(ang) * r))
-                        tc.setScaleVector(Vector3(1f + burst * 2f, 1f + burst * 2f, 1f + burst * 2f))
-                    }
-                }
-            }
-        }
-
-        flameFlare = kotlin.math.max(0f, flameFlare - 0.02f)
+        flameFlare = max(0f, flameFlare - 0.02f)
     }
 }
 
