@@ -142,10 +142,15 @@ private class SceneState {
         Thread {
             try {
                 val e = Entity.load("asset://models/scene.usdz")
+                println("USDZ LOAD OK: entity=" + e)
                 root = e
-                content.addEntity(e)
+                // addEntity 必须主线程
+                android.os.Handler(android.os.Looper.getMainLooper()).post {
+                    content.addEntity(e)
+                }
             } catch (t: Throwable) {
                 loadTries++
+                println("USDZ LOAD FAIL try=" + loadTries + ": " + t)
                 if (loadTries < 3) {
                     try { Thread.sleep(800) } catch (_: InterruptedException) {}
                     loadAsync(context)
