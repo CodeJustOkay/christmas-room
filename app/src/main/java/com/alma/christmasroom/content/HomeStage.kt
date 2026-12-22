@@ -35,9 +35,9 @@ import kotlin.math.sin
  * 纹理圣诞树 + 发光拱门 + 壁炉 + 礼物堆 + 5 金铃铛 + 圣诞老人飞入 + 飘雪
  */
 private val BELL_SPOTS = listOf(
-    Triple(-1.6f, 5.4f, -2.2f),
+    Triple(-1.6f, 6.3f, -2.2f),
     Triple(0.85f, 2.5f, -1.6f),
-    Triple(2.1f, 1.35f, -2.3f),
+    Triple(2.1f, 1.42f, -2.3f),
     Triple(-2.0f, 0.45f, -2.0f),
     Triple(1.2f, 2.0f, -3.9f),
 )
