@@ -35,19 +35,19 @@ import kotlin.math.sin
  * 纹理圣诞树 + 发光拱门 + 壁炉 + 礼物堆 + 5 金铃铛 + 圣诞老人飞入 + 飘雪
  */
 private val BELL_SPOTS = listOf(
-    Triple(-1.6f, 2.5f, -2.2f),
+    Triple(-1.6f, 5.4f, -2.2f),
     Triple(0.85f, 2.5f, -1.6f),
-    Triple(2.1f, 1.2f, -2.3f),
-    Triple(-1.95f, 0.28f, -2.05f),
-    Triple(1.2f, 1.9f, -3.9f),
+    Triple(2.1f, 1.35f, -2.3f),
+    Triple(-2.0f, 0.45f, -2.0f),
+    Triple(1.2f, 2.0f, -3.9f),
 )
 private val GIFT_SPOTS = listOf(
-    Triple(-1.95f, 0.115f, -2.05f),
-    Triple(-1.55f, 0.115f, -2.35f),
-    Triple(-1.25f, 0.115f, -2.0f),
-    Triple(-1.75f, 0.115f, -1.75f),
-    Triple(-1.45f, 0.30f, -2.15f),
-    Triple(-1.15f, 0.115f, -2.5f),
+    Triple(-2.0f, 0.2f, -2.0f),
+    Triple(-1.6f, 0.2f, -2.4f),
+    Triple(-1.2f, 0.2f, -1.9f),
+    Triple(-1.8f, 0.2f, -1.7f),
+    Triple(-1.4f, 0.55f, -2.1f),
+    Triple(-1.1f, 0.2f, -2.5f),
 )
 
 @Composable
@@ -104,8 +104,8 @@ private class SceneState {
     private var built = false
     private var loadTries = 0
 
-    private val SANTA_START = Vector3(0f, 2.6f, -6.5f)
-    private val SANTA_END = Vector3(-0.8f, 1.7f, -2.2f)
+    private val SANTA_START = Vector3(0f, 2.5f, -6.5f)
+    private val SANTA_END = Vector3(-1.6f, 0.3f, -2.8f)
 
     fun isTappable(hit: Entity?): Boolean = true
 
@@ -119,18 +119,18 @@ private class SceneState {
     private fun loadAsync(context: android.content.Context) {
         Thread {
             try {
-                val e = Entity.load("asset://models/magic.glb")
-                println("MAGIC LOAD OK: entity=" + e)
+                val e = Entity.load("asset://models/mc.glb")
+                println("MC LOAD OK: entity=" + e)
                 root = e
                 android.os.Handler(android.os.Looper.getMainLooper()).post {
                     content.addEntity(e)
                     // 圣诞老人：远处高空 → 飞入
-                    santa = findEntityNear(0f, 2.6f, -6.5f, 1.2f)
+                    santa = findEntityNear(0f, 0.5f, -6.5f, 1.5f)
                     santaT = System.nanoTime() / 1e9f
                 }
             } catch (t: Throwable) {
                 loadTries++
-                println("MAGIC LOAD FAIL try=" + loadTries + ": " + t)
+                println("MC LOAD FAIL try=" + loadTries + ": " + t)
                 if (loadTries < 3) {
                     try { Thread.sleep(800) } catch (_: InterruptedException) {}
                     loadAsync(context)
