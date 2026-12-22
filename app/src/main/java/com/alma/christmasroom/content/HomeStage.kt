@@ -103,6 +103,8 @@ private class SceneState {
     private var santaT = -1f
     private var built = false
     private var loadTries = 0
+    private var bgm: android.media.MediaPlayer? = null
+    private var testStep = 0
 
     private val SANTA_START = Vector3(0f, 2.5f, -6.5f)
     private val SANTA_END = Vector3(-1.6f, 0.3f, -2.8f)
@@ -113,6 +115,20 @@ private class SceneState {
         if (built) return
         content = c
         built = true
+        // 背景音乐循环
+        try {
+            val af = context.assets.openFd("bgm_song1.mp3")
+            bgm = android.media.MediaPlayer().apply {
+                setDataSource(af.fileDescriptor, af.startOffset, af.length)
+                setVolume(0.35f, 0.35f)
+                isLooping = true
+                prepare()
+                start()
+                println("BGM started")
+            }
+        } catch (t: Throwable) {
+            println("BGM FAIL: " + t)
+        }
         loadAsync(context)
     }
 
@@ -139,7 +155,16 @@ private class SceneState {
         }.start()
     }
 
-    fun tapScreen() {}
+    fun tapScreen() {
+        // 模拟器试玩通道：屏幕点击轮流触发交互（真机走 detectSpatialTapGesture）
+        testStep++
+        when (testStep % 4) {
+            1 -> { collectBell(0); println("TEST: bell collected=" + bellsCollected) }
+            2 -> { collectBell(1); println("TEST: bell collected=" + bellsCollected) }
+            3 -> { openGift(0); println("TEST: gift opened=" + giftsOpened) }
+            else -> { flameFlare = 1f; println("TEST: flame flare") }
+        }
+    }
 
     fun onTap(hit: Entity?) {
         val p = hit?.let {
@@ -170,8 +195,7 @@ private class SceneState {
     }
 
     private fun findEntityNear(x: Float, y: Float, z: Float, r: Float): Entity? {
-        root?.let { search(it, x, y, z, r) }
-        return null
+        return root?.let { search(it, x, y, z, r) }
     }
 
     private fun search(e: Entity, x: Float, y: Float, z: Float, r: Float): Entity? {
